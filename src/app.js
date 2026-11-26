@@ -10,6 +10,7 @@ import projectRoutes from './routes/projectRoutes.js';
 import testimonialRoutes from './routes/testimonialRoutes.js';
 import enquiryRoutes from './routes/enquiryRoutes.js';
 import cvRoutes from './routes/cvRoutes.js';
+import dashboardRoutes from './routes/dashboardRoutes.js';
 
 // Middleware Imports
 import { notFound, errorHandler } from './middleware/errorMiddleware.js';
@@ -64,6 +65,7 @@ app.use('/api/projects', projectRoutes);
 app.use('/api/testimonials', testimonialRoutes);
 app.use('/api/enquiries', enquiryRoutes);
 app.use('/api/cv', cvRoutes);
+app.use('/api/dashboard', dashboardRoutes);
 
 // Error Handling Middlewares
 app.use(notFound);
