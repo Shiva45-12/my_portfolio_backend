@@ -1,9 +1,14 @@
 import mongoose from 'mongoose';
 import fs from 'fs';
 import path from 'path';
+import { fileURLToPath } from 'url';
 import Testimonial from '../models/Testimonial.js';
 import cloudinary from '../config/cloudinary.js';
 import { sendSuccess, sendError } from '../utils/apiResponse.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const uploadsDir = path.resolve(__dirname, '../../uploads');
 
 // 10 Authentic Indian Men Testimonials
 export const INDIAN_MEN_TESTIMONIALS = [
@@ -154,17 +159,15 @@ const processAvatarUpload = async (req) => {
   let localUrl = '';
   let cloudinaryUrl = '';
 
-  const uploadsDir = path.join(path.resolve(), 'uploads');
   if (!fs.existsSync(uploadsDir)) {
     fs.mkdirSync(uploadsDir, { recursive: true });
   }
 
   if (req.file) {
-    const normalized = req.file.path.replace(/\\/g, '/');
-    localUrl = `/${normalized}`;
+    localUrl = `/uploads/${req.file.filename}`;
 
     try {
-      if (process.env.CLOUDINARY_CLOUD_NAME && process.env.CLOUDINARY_API_KEY) {
+      if (process.env.CLOUDINARY_CLOUD_NAME && process.env.CLOUDINARY_API_KEY && process.env.CLOUDINARY_API_SECRET) {
         const cloudResult = await cloudinary.uploader.upload(req.file.path, {
           folder: 'portfolio/testimonials',
           transformation: [{ width: 300, height: 300, crop: 'fill', gravity: 'face' }],

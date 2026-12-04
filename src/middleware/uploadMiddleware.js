@@ -1,15 +1,29 @@
+import fs from 'fs';
 import multer from 'multer';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const uploadsDir = path.resolve(__dirname, '../../uploads');
+export const uploadsDir = path.resolve(__dirname, '../../uploads');
+
+// Ensure uploads directory exists on startup (critical for ephemeral hosts like Render)
+const ensureUploadsDir = () => {
+  if (!fs.existsSync(uploadsDir)) {
+    fs.mkdirSync(uploadsDir, { recursive: true });
+  }
+};
+ensureUploadsDir();
 
 // Storage configuration
 const storage = multer.diskStorage({
   destination(req, file, cb) {
-    cb(null, uploadsDir);
+    try {
+      ensureUploadsDir();
+      cb(null, uploadsDir);
+    } catch (err) {
+      cb(err);
+    }
   },
   filename(req, file, cb) {
     cb(

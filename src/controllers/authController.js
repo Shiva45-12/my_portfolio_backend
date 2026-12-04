@@ -9,6 +9,11 @@ import { sendSuccess, sendError } from '../utils/apiResponse.js';
 import cloudinary from '../config/cloudinary.js';
 import fs from 'fs';
 import path from 'path';
+import { fileURLToPath } from 'url';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const uploadsDir = path.resolve(__dirname, '../../uploads');
 
 // Fallback Admin User in memory
 let fallbackAdminUser = {
@@ -356,7 +361,6 @@ export const uploadAvatar = async (req, res, next) => {
     let localUrl = '';
     let cloudinaryUrl = '';
 
-    const uploadsDir = path.join(path.resolve(), 'uploads');
     if (!fs.existsSync(uploadsDir)) {
       fs.mkdirSync(uploadsDir, { recursive: true });
     }
@@ -364,8 +368,7 @@ export const uploadAvatar = async (req, res, next) => {
     // 1. Process local file or base64 data
     if (req.file) {
       localFilePath = req.file.path;
-      const normalizedPath = req.file.path.replace(/\\/g, '/');
-      localUrl = `/${normalizedPath}`;
+      localUrl = `/uploads/${req.file.filename}`;
     } else if (req.body.image) {
       const matches = req.body.image.match(/^data:([A-Za-z-+\/]+);base64,(.+)$/);
       const filename = `avatar-${Date.now()}.png`;
@@ -386,7 +389,7 @@ export const uploadAvatar = async (req, res, next) => {
 
     // 2. Upload to Cloudinary
     try {
-      if (process.env.CLOUDINARY_CLOUD_NAME && process.env.CLOUDINARY_API_KEY) {
+      if (process.env.CLOUDINARY_CLOUD_NAME && process.env.CLOUDINARY_API_KEY && process.env.CLOUDINARY_API_SECRET) {
         const cloudResult = await cloudinary.uploader.upload(localFilePath, {
           folder: 'portfolio/avatars',
           transformation: [{ width: 400, height: 400, crop: 'fill', gravity: 'face' }],

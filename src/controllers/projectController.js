@@ -1,9 +1,14 @@
 import fs from 'fs';
 import path from 'path';
+import { fileURLToPath } from 'url';
 import mongoose from 'mongoose';
 import Project from '../models/Project.js';
 import cloudinary from '../config/cloudinary.js';
 import { sendSuccess, sendError } from '../utils/apiResponse.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const uploadsDir = path.resolve(__dirname, '../../uploads');
 
 // Clean in-memory projects store (no hardcoded dummy projects)
 let localProjectsStore = [];
@@ -18,19 +23,17 @@ const processDualImageUpload = async (req) => {
   let localUrl = '';
   let cloudinaryUrl = '';
 
-  const uploadsDir = path.join(path.resolve(), 'uploads');
   if (!fs.existsSync(uploadsDir)) {
     fs.mkdirSync(uploadsDir, { recursive: true });
   }
 
   // 1. File Upload via Multer
   if (req.file) {
-    const normalized = req.file.path.replace(/\\/g, '/');
-    localUrl = `/${normalized}`;
+    localUrl = `/uploads/${req.file.filename}`;
 
     // Upload to Cloudinary
     try {
-      if (process.env.CLOUDINARY_CLOUD_NAME && process.env.CLOUDINARY_API_KEY) {
+      if (process.env.CLOUDINARY_CLOUD_NAME && process.env.CLOUDINARY_API_KEY && process.env.CLOUDINARY_API_SECRET) {
         const cloudResult = await cloudinary.uploader.upload(req.file.path, {
           folder: 'portfolio/projects',
           transformation: [{ width: 1200, height: 750, crop: 'limit', quality: 'auto' }],
