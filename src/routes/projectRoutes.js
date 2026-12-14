@@ -1,6 +1,8 @@
 import express from 'express';
 import {
   getProjects,
+  getAdminProjects,
+  getPublishedProjectById,
   createProject,
   updateProject,
   deleteProject,
@@ -9,6 +11,9 @@ import { protect } from '../middleware/authMiddleware.js';
 import { upload } from '../middleware/uploadMiddleware.js';
 
 const router = express.Router();
+
+router.get('/admin', protect, getAdminProjects);
+router.get('/public/:id', getPublishedProjectById);
 
 router
   .route('/')

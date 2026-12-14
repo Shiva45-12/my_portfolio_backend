@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { slugifyProject } from '../utils/projectSeo.js';
 
 const projectSchema = new mongoose.Schema(
   {
@@ -7,6 +8,12 @@ const projectSchema = new mongoose.Schema(
       required: true,
       trim: true,
     },
+    slug: {
+      type: String,
+      trim: true,
+      lowercase: true,
+      index: true,
+    },
     name: {
       type: String,
       trim: true,
@@ -14,6 +21,21 @@ const projectSchema = new mongoose.Schema(
     description: {
       type: String,
       default: '',
+    },
+    metaTitle: {
+      type: String,
+      default: '',
+      trim: true,
+    },
+    metaDescription: {
+      type: String,
+      default: '',
+      trim: true,
+    },
+    imageAlt: {
+      type: String,
+      default: '',
+      trim: true,
     },
     category: {
       type: String,
@@ -48,6 +70,10 @@ const projectSchema = new mongoose.Schema(
       type: String,
       default: '',
     },
+    url: {
+      type: String,
+      default: '',
+    },
     githubUrl: {
       type: String,
       default: '',
@@ -77,9 +103,16 @@ const projectSchema = new mongoose.Schema(
 projectSchema.pre('save', function (next) {
   if (this.title && !this.name) this.name = this.title;
   if (this.name && !this.title) this.title = this.name;
+  if (!this.slug) this.slug = slugifyProject(this.title || this.name);
+  if (!this.metaTitle) this.metaTitle = this.title || this.name || '';
+  if (!this.metaDescription) this.metaDescription = this.description || '';
+  if (!this.imageAlt) this.imageAlt = `${this.title || this.name || 'Project'} project preview`;
 
   if (this.liveUrl && !this.link) this.link = this.liveUrl;
   if (this.link && !this.liveUrl) this.liveUrl = this.link;
+  if (this.liveUrl && !this.url) this.url = this.liveUrl;
+  if (this.url && !this.link) this.link = this.url;
+  if (this.url && !this.liveUrl) this.liveUrl = this.url;
 
   if (this.tech && (!this.technologies || this.technologies.length === 0)) {
     this.technologies = this.tech.split(',').map((t) => t.trim()).filter(Boolean);

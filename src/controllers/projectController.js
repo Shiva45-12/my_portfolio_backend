@@ -5,6 +5,11 @@ import mongoose from 'mongoose';
 import Project from '../models/Project.js';
 import cloudinary from '../config/cloudinary.js';
 import { sendSuccess, sendError } from '../utils/apiResponse.js';
+import {
+  isPublishedProject,
+  publishedProjectQuery,
+  slugifyProject,
+} from '../utils/projectSeo.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -97,22 +102,88 @@ const processDualImageUpload = async (req) => {
   return null;
 };
 
-// @desc    Get all projects
+const toProjectResponse = (project) => {
+  const data = typeof project.toObject === 'function' ? project.toObject() : project;
+  return {
+    ...data,
+    slug: data.slug || slugifyProject(data.title || data.name) || `project-${data._id || data.id}`,
+  };
+};
+
+// @desc    Get published projects
 // @route   GET /api/projects
 // @access  Public
 export const getProjects = async (req, res, next) => {
   try {
     if (mongoose.connection.readyState === 1) {
-      const projects = await Project.find({}).sort({ displayOrder: 1, createdAt: -1 });
-      if (projects && projects.length > 0) {
-        return sendSuccess(res, 200, 'Projects fetched successfully from database', projects);
+      const projects = await Project.find(publishedProjectQuery).sort({
+        featured: -1,
+        displayOrder: 1,
+        createdAt: -1,
+      });
+      if (projects.length > 0) {
+        return sendSuccess(res, 200, 'Published projects fetched successfully', projects.map(toProjectResponse));
       }
     }
-    // Fallback to local store
-    return sendSuccess(res, 200, 'Projects fetched successfully', localProjectsStore);
+    const projects = localProjectsStore
+      .filter(isPublishedProject)
+      .sort((a, b) => Number(b.featured) - Number(a.featured) || a.displayOrder - b.displayOrder);
+    return sendSuccess(res, 200, 'Published projects fetched successfully', projects.map(toProjectResponse));
   } catch (error) {
     console.warn('[Projects Controller] Database fetch error, using local store:', error.message);
-    return sendSuccess(res, 200, 'Projects fetched successfully', localProjectsStore);
+    const projects = localProjectsStore
+      .filter(isPublishedProject)
+      .sort((a, b) => Number(b.featured) - Number(a.featured) || a.displayOrder - b.displayOrder);
+    return sendSuccess(res, 200, 'Published projects fetched successfully', projects.map(toProjectResponse));
+  }
+};
+
+// @desc    Get all projects for the admin panel
+// @route   GET /api/projects/admin
+// @access  Private (Admin)
+export const getAdminProjects = async (req, res, next) => {
+  try {
+    if (mongoose.connection.readyState === 1) {
+      const projects = await Project.find({}).sort({ displayOrder: 1, createdAt: -1 });
+      if (projects.length > 0) {
+        return sendSuccess(res, 200, 'Projects fetched successfully', projects.map(toProjectResponse));
+      }
+    }
+    return sendSuccess(res, 200, 'Projects fetched successfully', localProjectsStore.map(toProjectResponse));
+  } catch (error) {
+    console.warn('[Projects Controller] Admin database fetch error, using local store:', error.message);
+    return sendSuccess(res, 200, 'Projects fetched successfully', localProjectsStore.map(toProjectResponse));
+  }
+};
+
+// @desc    Get one published project for its public detail page
+// @route   GET /api/projects/public/:id
+// @access  Public
+export const getPublishedProjectById = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    let project = null;
+
+    if (mongoose.connection.readyState === 1 && mongoose.isValidObjectId(id)) {
+      project = await Project.findOne({ _id: id, ...publishedProjectQuery });
+      if (!project) {
+        return sendError(res, 404, 'Published project not found');
+      }
+    } else {
+      project = localProjectsStore.find(
+        (item) =>
+          (item._id === id || String(item.id) === String(id)) &&
+          isPublishedProject(item)
+      );
+    }
+
+    if (!project) {
+      return sendError(res, 404, 'Published project not found');
+    }
+
+    return sendSuccess(res, 200, 'Project fetched successfully', toProjectResponse(project));
+  } catch (error) {
+    next(error);
   }
 };
 
@@ -124,12 +195,17 @@ export const createProject = async (req, res, next) => {
     const {
       title,
       name,
+      slug,
       description,
+      metaTitle,
+      metaDescription,
+      imageAlt,
       category,
       tech,
       technologies,
       link,
       liveUrl,
+      url,
       githubUrl,
       domain,
       status,
@@ -141,12 +217,15 @@ export const createProject = async (req, res, next) => {
     if (!projectTitle) {
       return sendError(res, 400, 'Project title/name is required');
     }
+    const projectDescription =
+      typeof description === 'string' ? description.trim() : '';
+    const techText = Array.isArray(tech) ? tech.join(', ') : String(tech || '');
 
     // Process dual image upload
     const imageResult = await processDualImageUpload(req);
 
     let parsedDomain = domain || '';
-    const projectUrl = link || liveUrl || '';
+    const projectUrl = link || liveUrl || url || '';
     if (!parsedDomain && projectUrl) {
       try {
         parsedDomain = new URL(projectUrl).hostname;
@@ -158,15 +237,25 @@ export const createProject = async (req, res, next) => {
     const projectData = {
       title: projectTitle,
       name: projectTitle,
-      description: description || '',
+      slug: slugifyProject(slug || projectTitle) || 'project',
+      description: projectDescription,
+      metaTitle: typeof metaTitle === 'string' && metaTitle.trim() ? metaTitle.trim() : projectTitle,
+      metaDescription:
+        typeof metaDescription === 'string' && metaDescription.trim()
+          ? metaDescription.trim()
+          : projectDescription,
+      imageAlt:
+        typeof imageAlt === 'string' && imageAlt.trim()
+          ? imageAlt.trim()
+          : `${projectTitle} project preview`,
       category: category || 'Full Stack',
-      tech: tech || '',
+      tech: techText,
       technologies: Array.isArray(technologies)
         ? technologies
         : typeof technologies === 'string'
         ? technologies.split(',').map((t) => t.trim())
-        : tech
-        ? tech.split(',').map((t) => t.trim())
+        : techText
+        ? techText.split(',').map((t) => t.trim()).filter(Boolean)
         : [],
       link: projectUrl,
       liveUrl: projectUrl,
@@ -175,7 +264,9 @@ export const createProject = async (req, res, next) => {
       domain: parsedDomain,
       status: status || 'Published',
       featured: featured === 'true' || featured === true,
-      displayOrder: displayOrder ? Number(displayOrder) : localProjectsStore.length + 1,
+      displayOrder: Number.isFinite(Number(displayOrder))
+        ? Number(displayOrder)
+        : localProjectsStore.length + 1,
       image: imageResult?.image || req.body.image || '/projects/project-ecommerce.jpg',
       localImage: imageResult?.localImage || '',
       cloudinaryImage: imageResult?.cloudinaryImage || '',
@@ -220,10 +311,41 @@ export const updateProject = async (req, res, next) => {
     const updates = { ...req.body };
     if (updates.name && !updates.title) updates.title = updates.name;
     if (updates.title && !updates.name) updates.name = updates.title;
+    if (updates.slug !== undefined || updates.title || updates.name) {
+      updates.slug = slugifyProject(updates.slug || updates.title || updates.name) || 'project';
+    }
 
-    if (updates.link && !updates.liveUrl) updates.liveUrl = updates.link;
-    if (updates.liveUrl && !updates.link) updates.link = updates.liveUrl;
-    if (updates.link) updates.url = updates.link;
+    if ('link' in updates || 'liveUrl' in updates || 'url' in updates) {
+      const projectUrl = updates.link || updates.liveUrl || updates.url || '';
+      updates.link = projectUrl;
+      updates.liveUrl = projectUrl;
+      updates.url = projectUrl;
+      if (projectUrl) {
+        try {
+          updates.domain = new URL(projectUrl).hostname;
+        } catch {
+          updates.domain = projectUrl.replace(/^https?:\/\//, '').split('/')[0];
+        }
+      } else {
+        updates.domain = '';
+      }
+    }
+
+    if (updates.metaTitle !== undefined) {
+      updates.metaTitle =
+        String(updates.metaTitle).trim() ||
+        String(updates.title || updates.name || '').trim();
+    }
+    if (updates.metaDescription !== undefined) {
+      updates.metaDescription =
+        String(updates.metaDescription).trim() ||
+        String(updates.description || '').trim();
+    }
+    if (updates.imageAlt !== undefined) {
+      updates.imageAlt =
+        String(updates.imageAlt).trim() ||
+        `${updates.title || updates.name || 'Project'} project preview`;
+    }
 
     if (updates.link && !updates.domain) {
       try {
@@ -239,19 +361,39 @@ export const updateProject = async (req, res, next) => {
       updates.cloudinaryImage = imageResult.cloudinaryImage;
     }
 
-    if (updates.technologies && typeof updates.technologies === 'string') {
-      updates.technologies = updates.technologies.split(',').map((t) => t.trim());
+    if (updates.tech !== undefined) {
+      const techText = Array.isArray(updates.tech) ? updates.tech.join(', ') : String(updates.tech);
+      updates.tech = techText;
+      updates.technologies = techText.split(',').map((technology) => technology.trim()).filter(Boolean);
+    } else if (updates.technologies && typeof updates.technologies === 'string') {
+      updates.technologies = updates.technologies
+        .split(',')
+        .map((technology) => technology.trim())
+        .filter(Boolean);
+      updates.tech = updates.technologies.join(', ');
+    } else if (Array.isArray(updates.technologies)) {
+      updates.tech = updates.technologies.join(', ');
     }
 
     if (updates.featured !== undefined) {
       updates.featured = updates.featured === 'true' || updates.featured === true;
+    }
+    if (updates.displayOrder !== undefined) {
+      const displayOrder = Number(updates.displayOrder);
+      if (!Number.isFinite(displayOrder)) {
+        return sendError(res, 400, 'Project display order must be a valid number');
+      }
+      updates.displayOrder = displayOrder;
     }
 
     // Update in Database if connected
     let updatedProject = null;
     if (mongoose.connection.readyState === 1) {
       try {
-        updatedProject = await Project.findByIdAndUpdate(id, updates, { new: true });
+        updatedProject = await Project.findByIdAndUpdate(id, updates, {
+          new: true,
+          runValidators: true,
+        });
       } catch (dbErr) {
         console.warn('[Project DB Update Error]:', dbErr.message);
       }
