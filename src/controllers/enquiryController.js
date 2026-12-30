@@ -41,15 +41,23 @@ export const INITIAL_ENQUIRIES = [
 // @access  Public
 export const submitEnquiry = async (req, res, next) => {
   try {
-    const { name, email, subject, message } = req.body;
-    if (!name || !email || !message) {
-      return sendError(res, 400, 'Name, email, and message are required');
+    const { name, email, phone, subject, message, source } = req.body;
+    const cleanName = String(name || '').trim();
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    const cleanPhone = String(phone || '').trim();
+    const cleanMessage = String(message || '').trim();
+
+    if (!cleanName || (!cleanEmail && !cleanPhone)) {
+      return sendError(res, 400, 'Name and either email or mobile number are required');
     }
+
     const enquiry = await Enquiry.create({
-      name: name.trim(),
-      email: email.trim().toLowerCase(),
+      name: cleanName,
+      email: cleanEmail,
+      phone: cleanPhone,
+      source: String(source || (cleanPhone && !cleanEmail ? 'blog' : 'contact')).trim(),
       subject: (subject || 'Portfolio Inquiry').trim(),
-      message: message.trim(),
+      message: cleanMessage || (cleanPhone ? `Callback request from ${cleanName} (${cleanPhone})` : ''),
       status: 'New',
     });
     return sendSuccess(res, 201, 'Enquiry submitted successfully', enquiry);

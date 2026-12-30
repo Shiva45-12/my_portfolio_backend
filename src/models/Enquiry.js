@@ -8,7 +8,15 @@ const enquirySchema = new mongoose.Schema(
     },
     email: {
       type: String,
-      required: true,
+      default: '',
+    },
+    phone: {
+      type: String,
+      default: '',
+    },
+    source: {
+      type: String,
+      default: 'contact',
     },
     subject: {
       type: String,
@@ -16,7 +24,7 @@ const enquirySchema = new mongoose.Schema(
     },
     message: {
       type: String,
-      required: true,
+      default: '',
     },
     status: {
       type: String,

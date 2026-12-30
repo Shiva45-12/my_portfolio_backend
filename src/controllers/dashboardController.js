@@ -1,5 +1,6 @@
 import Skill from '../models/Skill.js';
 import Project from '../models/Project.js';
+import Blog from '../models/Blog.js';
 import Testimonial from '../models/Testimonial.js';
 import Enquiry from '../models/Enquiry.js';
 import CV from '../models/CV.js';
@@ -13,6 +14,7 @@ export const getDashboardStats = async (req, res, next) => {
     const [
       totalSkills,
       totalProjects,
+      totalBlogs,
       totalTestimonials,
       totalEnquiries,
       newEnquiries,
@@ -23,6 +25,7 @@ export const getDashboardStats = async (req, res, next) => {
     ] = await Promise.all([
       Skill.countDocuments(),
       Project.countDocuments(),
+      Blog.countDocuments(),
       Testimonial.countDocuments(),
       Enquiry.countDocuments(),
       Enquiry.countDocuments({ status: 'New' }),
@@ -36,6 +39,7 @@ export const getDashboardStats = async (req, res, next) => {
       counts: {
         skills: totalSkills,
         projects: totalProjects,
+        blogs: totalBlogs,
         testimonials: totalTestimonials,
         enquiries: totalEnquiries,
         newEnquiries,
