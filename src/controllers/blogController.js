@@ -309,7 +309,10 @@ export const createBlog = async (req, res, next) => {
       localImage: imageResult?.localImage || '',
       cloudinaryImage: imageResult?.cloudinaryImage || '',
       imageAlt: (imageAlt || `${String(title).trim()} cover image`).trim(),
-      readTime: (readTime || '').trim() || computeReadTime(parsedContent),
+      readTime:
+        (readTime || '').trim() && !/^auto$/i.test(String(readTime).trim())
+          ? String(readTime).trim()
+          : computeReadTime(parsedContent),
       views: 0,
       faqs: parseFaqs(faqs),
       metaTitle: (metaTitle || String(title).trim()).trim(),
@@ -354,6 +357,18 @@ export const updateBlog = async (req, res, next) => {
     if (updates.faqs !== undefined) updates.faqs = parseFaqs(updates.faqs);
     if (updates.featured !== undefined) {
       updates.featured = updates.featured === 'true' || updates.featured === true;
+    }
+    if (updates.readTime !== undefined) {
+      const cleanedReadTime = String(updates.readTime || '').trim();
+      if (!cleanedReadTime || /^auto$/i.test(cleanedReadTime)) {
+        updates.readTime =
+          updates.content !== undefined ? computeReadTime(updates.content) : undefined;
+        if (updates.readTime === undefined) {
+          delete updates.readTime;
+        }
+      } else {
+        updates.readTime = cleanedReadTime;
+      }
     }
     if (updates.content !== undefined && !updates.readTime) {
       updates.readTime = computeReadTime(updates.content);
