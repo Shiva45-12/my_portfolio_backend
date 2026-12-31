@@ -22,6 +22,36 @@ const projectSchema = new mongoose.Schema(
       type: String,
       default: '',
     },
+    overview: {
+      type: String,
+      default: '',
+    },
+    problem: {
+      type: String,
+      default: '',
+    },
+    solution: {
+      type: String,
+      default: '',
+    },
+    features: [
+      {
+        type: String,
+      },
+    ],
+    role: {
+      type: String,
+      default: '',
+    },
+    challenges: {
+      type: String,
+      default: '',
+    },
+    galleryImages: [
+      {
+        type: String,
+      },
+    ],
     metaTitle: {
       type: String,
       default: '',

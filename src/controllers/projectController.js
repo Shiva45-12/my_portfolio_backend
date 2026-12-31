@@ -102,6 +102,49 @@ const processDualImageUpload = async (req) => {
   return null;
 };
 
+const parseStringList = (raw, splitOnCommas = true) => {
+  if (Array.isArray(raw)) {
+    return raw.map((item) => String(item).trim()).filter(Boolean);
+  }
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (!trimmed) return [];
+    if (trimmed.startsWith('[')) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (Array.isArray(parsed)) {
+          return parsed.map((item) => String(item).trim()).filter(Boolean);
+        }
+      } catch {
+        // Fallback to line/comma splitting
+      }
+    }
+    const regex = splitOnCommas ? /[\r\n,]+/ : /[\r\n]+/;
+    return trimmed
+      .split(regex)
+      .map((item) => item.trim())
+      .filter(Boolean);
+  }
+  return [];
+};
+
+const ensureUniqueProjectSlug = async (baseSlug, excludeId = null) => {
+  const clean = slugifyProject(baseSlug) || `project-${Date.now()}`;
+  if (mongoose.connection.readyState !== 1) return clean;
+
+  let candidate = clean;
+  let counter = 2;
+  while (true) {
+    const query = excludeId
+      ? { slug: candidate, _id: { $ne: excludeId } }
+      : { slug: candidate };
+    const exists = await Project.exists(query);
+    if (!exists) return candidate;
+    candidate = `${clean}-${counter}`;
+    counter += 1;
+  }
+};
+
 const toProjectResponse = (project) => {
   const data = typeof project.toObject === 'function' ? project.toObject() : project;
   return {
@@ -156,24 +199,29 @@ export const getAdminProjects = async (req, res, next) => {
   }
 };
 
-// @desc    Get one published project for its public detail page
+// @desc    Get one published project by slug or ID for its public detail page
 // @route   GET /api/projects/public/:id
 // @access  Public
 export const getPublishedProjectById = async (req, res, next) => {
   try {
-    const { id } = req.params;
+    const decoded = decodeURIComponent(req.params.id || '').trim();
     let project = null;
 
-    if (mongoose.connection.readyState === 1 && mongoose.isValidObjectId(id)) {
-      project = await Project.findOne({ _id: id, ...publishedProjectQuery });
-      if (!project) {
-        return sendError(res, 404, 'Published project not found');
+    if (mongoose.connection.readyState === 1 && decoded) {
+      const orClauses = [{ slug: decoded.toLowerCase() }];
+      if (mongoose.isValidObjectId(decoded)) {
+        orClauses.push({ _id: decoded });
       }
-    } else {
+      project = await Project.findOne({
+        $and: [publishedProjectQuery, { $or: orClauses }],
+      });
+    } else if (decoded) {
       project = localProjectsStore.find(
         (item) =>
-          (item._id === id || String(item.id) === String(id)) &&
-          isPublishedProject(item)
+          isPublishedProject(item) &&
+          (String(item.slug || '').toLowerCase() === decoded.toLowerCase() ||
+            item._id === decoded ||
+            String(item.id) === String(decoded))
       );
     }
 
@@ -197,6 +245,13 @@ export const createProject = async (req, res, next) => {
       name,
       slug,
       description,
+      overview,
+      problem,
+      solution,
+      features,
+      role,
+      challenges,
+      galleryImages,
       metaTitle,
       metaDescription,
       imageAlt,
@@ -234,11 +289,19 @@ export const createProject = async (req, res, next) => {
       }
     }
 
+    const uniqueSlug = await ensureUniqueProjectSlug(slug || projectTitle);
     const projectData = {
       title: projectTitle,
       name: projectTitle,
-      slug: slugifyProject(slug || projectTitle) || 'project',
+      slug: uniqueSlug,
       description: projectDescription,
+      overview: typeof overview === 'string' ? overview.trim() : '',
+      problem: typeof problem === 'string' ? problem.trim() : '',
+      solution: typeof solution === 'string' ? solution.trim() : '',
+      features: parseStringList(features, false),
+      role: typeof role === 'string' ? role.trim() : '',
+      challenges: typeof challenges === 'string' ? challenges.trim() : '',
+      galleryImages: parseStringList(galleryImages, true),
       metaTitle: typeof metaTitle === 'string' && metaTitle.trim() ? metaTitle.trim() : projectTitle,
       metaDescription:
         typeof metaDescription === 'string' && metaDescription.trim()
@@ -312,7 +375,19 @@ export const updateProject = async (req, res, next) => {
     if (updates.name && !updates.title) updates.title = updates.name;
     if (updates.title && !updates.name) updates.name = updates.title;
     if (updates.slug !== undefined || updates.title || updates.name) {
-      updates.slug = slugifyProject(updates.slug || updates.title || updates.name) || 'project';
+      updates.slug = await ensureUniqueProjectSlug(
+        updates.slug || updates.title || updates.name,
+        id
+      );
+    }
+    if (updates.overview !== undefined) updates.overview = String(updates.overview || '').trim();
+    if (updates.problem !== undefined) updates.problem = String(updates.problem || '').trim();
+    if (updates.solution !== undefined) updates.solution = String(updates.solution || '').trim();
+    if (updates.role !== undefined) updates.role = String(updates.role || '').trim();
+    if (updates.challenges !== undefined) updates.challenges = String(updates.challenges || '').trim();
+    if (updates.features !== undefined) updates.features = parseStringList(updates.features, false);
+    if (updates.galleryImages !== undefined) {
+      updates.galleryImages = parseStringList(updates.galleryImages, true);
     }
 
     if ('link' in updates || 'liveUrl' in updates || 'url' in updates) {
