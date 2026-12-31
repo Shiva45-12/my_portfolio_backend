@@ -38,14 +38,14 @@ const syncFileToTargets = (sourcePath) => {
 // @access  Public
 export const getActiveCV = async (req, res, next) => {
   try {
-    let cv = await CV.findOne({ isActive: true }).sort({ createdAt: -1 });
+    let cv = await CV.findOne({ isActive: true }).sort({ createdAt: -1 }).lean();
 
     // Auto-seed initial CV if database collection is empty
     if (!cv) {
       const defaultPdfPath = path.join(uploadsDir, 'Shiva_Vishwakarma_Resume.pdf');
       if (fs.existsSync(defaultPdfPath)) {
         const stats = fs.statSync(defaultPdfPath);
-        cv = await CV.create({
+        const created = await CV.create({
           title: 'Shiva Vishwakarma Resume',
           filename: 'Shiva_Vishwakarma_Resume.pdf',
           filepath: defaultPdfPath,
@@ -54,6 +54,7 @@ export const getActiveCV = async (req, res, next) => {
           isActive: true,
           downloadCount: 14,
         });
+        cv = created.toObject();
       }
     }
 
@@ -61,7 +62,18 @@ export const getActiveCV = async (req, res, next) => {
       return sendError(res, 404, 'No active CV found');
     }
 
-    return sendSuccess(res, 200, 'Active CV fetched successfully', cv);
+    // Verify whether local /uploads file actually exists on this server instance (important on ephemeral hosts like Render)
+    const expectedUploadPath = cv.fileUrl?.startsWith('/uploads/')
+      ? path.join(uploadsDir, path.basename(cv.fileUrl))
+      : '';
+    const hasLocalUpload = Boolean(expectedUploadPath && fs.existsSync(expectedUploadPath));
+    const hasCloudinary = Boolean(cv.cloudinaryUrl && /^https?:\/\//i.test(cv.cloudinaryUrl));
+
+    res.setHeader('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
+    return sendSuccess(res, 200, 'Active CV fetched successfully', {
+      ...cv,
+      fileAvailable: hasCloudinary || hasLocalUpload,
+    });
   } catch (error) {
     next(error);
   }
